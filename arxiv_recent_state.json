@@ -8,9 +8,9 @@
     "stat.AP",
     "stat.ME"
   ],
-  "latest_v1_date_et": "2026-11-27",
-  "recent_rows": 588,
-  "refreshed_date_et": "2026-11-30",
+  "latest_v1_date_et": "2026-12-04",
+  "recent_rows": 690,
+  "refreshed_date_et": "2026-12-07",
   "source": "https://oaipmh.arxiv.org/oai",
   "window_days": 14
 }
