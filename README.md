@@ -20,14 +20,16 @@ The repository intentionally does not store weekly feed outputs or an emitted-pa
 - `nber_recent_state.json` — NBER cache status.
 - `arxiv_recent.jsonl` — generated rolling arXiv cache.
 - `arxiv_recent_state.json` — arXiv cache status.
-- `.github/workflows/refresh_nber_cache.yml` — refreshes NBER before the Monday feed.
-- `.github/workflows/refresh_arxiv_cache.yml` — refreshes arXiv before the Monday feed.
+- `.github/workflows/refresh_nber_cache.yml` — refreshes NBER before the Tuesday feed.
+- `.github/workflows/refresh_arxiv_cache.yml` — refreshes arXiv before the Tuesday feed.
 
 ## Weekly window
 
-Each Monday feed covers the immediately preceding completed Monday through Sunday calendar week in `America/New_York`.
+Each Tuesday feed covers the immediately preceding completed Monday through Sunday calendar week in `America/New_York`.
 
 The source caches retain 14 days for resilience, but the feed filters them to the non-overlapping seven-day completed week. No emitted-ID ledger is used.
+
+The normal report runs Tuesday at 14:00 ET. NBER refreshes Monday morning, with Monday evening and Tuesday recovery opportunities. arXiv refreshes after Monday 23:30 ET, with Tuesday recovery opportunities. Weekly freshness gates skip unnecessary downloads. Schedules use America/New_York directly to handle daylight saving time. NBER requires a nonempty target-week batch; empty/holiday weeks are conservatively flagged incomplete. The arXiv cutoff accommodates normal publication timing, not exceptional delays.
 
 ## NBER cache
 
@@ -52,7 +54,7 @@ Annual roster maintenance is handled separately by `annual_roster_refresh_prompt
 
 ## Failure behavior
 
-A failed cache refresh does not overwrite the last known-good cache. The Monday feed checks each cache state file. If a cache is stale or missing, the feed reports that source layer as incomplete and continues with the remaining sources.
+A failed cache refresh does not overwrite the last known-good cache. The Tuesday feed checks each cache state file. If a cache is stale or missing, the feed reports that source layer as incomplete and continues with the remaining sources.
 
 ## Maintenance
 

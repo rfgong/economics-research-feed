@@ -2,9 +2,13 @@ name: Refresh arXiv cache
 
 on:
   schedule:
-    # Multiple Monday opportunities before the 08:00 America/New_York ChatGPT feed.
-    # 05:32, 07:32, 09:32, 11:32 UTC = 01:32–07:32 EDT / 00:32–06:32 EST.
-    - cron: "32 5,7,9,11 * * 1"
+    # After Monday evening publication, with Tuesday recovery before 14:00 ET feed.
+    - cron: "37 23 * * 1"
+      timezone: "America/New_York"
+    - cron: "43 6 * * 2"
+      timezone: "America/New_York"
+    - cron: "1 11 * * 2"
+      timezone: "America/New_York"
   workflow_dispatch:
 
 permissions:
@@ -32,21 +36,24 @@ jobs:
           python3 - <<'PY'
           import json
           import os
-          from datetime import datetime
+          from datetime import datetime, timedelta
           from pathlib import Path
           from zoneinfo import ZoneInfo
 
           state = Path("arxiv_recent_state.json")
-          today_et = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+          now = datetime.now(ZoneInfo("America/New_York"))
+          monday = now.date() - timedelta(days=now.weekday())
+          week_start = monday - timedelta(days=7)
+          cutoff = now.replace(hour=23, minute=30, second=0, microsecond=0) - timedelta(days=now.weekday())
 
           fresh = False
-          if state.exists():
+          if state.exists() and Path("arxiv_recent.jsonl").is_file():
               try:
+                  cached = json.loads(state.read_text(encoding="utf-8"))
                   fresh = (
-                      json.loads(state.read_text(encoding="utf-8"))
-                      .get("refreshed_date_et") == today_et
+                      datetime.fromisoformat(cached["refreshed_at_et"]) >= cutoff
                   )
-              except (OSError, json.JSONDecodeError):
+              except (OSError, ValueError, TypeError, KeyError):
                   pass
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
@@ -89,6 +96,9 @@ jobs:
 
           ET_TZ = ZoneInfo("America/New_York")
           now_et = datetime.now(ET_TZ)
+          monday_cutoff = now_et.replace(hour=23, minute=30, second=0, microsecond=0) - timedelta(days=now_et.weekday())
+          if now_et < monday_cutoff:
+              raise RuntimeError("Wait until Monday 23:30 ET for the authoritative arXiv refresh.")
           cutoff_date_et = now_et.date() - timedelta(days=14)
 
           # Harvest a slightly wider OAI update window, then enforce the exact
@@ -278,6 +288,7 @@ jobs:
           state = {
               "source": API,
               "refreshed_date_et": now_et.date().isoformat(),
+              "refreshed_at_et": now_et.isoformat(timespec="seconds"),
               "window_days": 14,
               "categories": sorted(TARGET_CATEGORIES),
               "recent_rows": len(recent),

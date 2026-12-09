@@ -1,7 +1,7 @@
 Prepare my weekly economics research feed as a Yale Economics PhD student focused on Political Economy, Industrial Organization, and Environmental Economics. Optimize for intellectual expected value, not completeness.
 
 DATE WINDOW
-Use the immediately preceding completed Monday through Sunday calendar week in America/New_York.
+Use the immediately preceding completed Monday through Sunday calendar week in America/New_York, regardless of the run day (normally Tuesday).
 
 For date-only sources such as NBER `issue_date` and CEPR release dates, use those seven calendar dates inclusively. For arXiv use `v1_date_et`. Treat a paper as new based on first public release/posting, not a routine revision.
 
@@ -23,7 +23,7 @@ Load from the repository:
 Treat these repository files as the source of truth. Do not reconstruct missing caches or the roster from prior chat state.
 
 NBER
-Use `nber_recent.jsonl` as the NBER completeness backbone. Use it only if `nber_recent_state.json` has `refreshed_date_et` on or after the Monday immediately following the completed week. Filter `issue_date` to the completed Monday-Sunday week and screen the complete resulting batch for relevance.
+Use `nber_recent.jsonl` as the NBER completeness backbone. Use it only if `nber_recent_state.json` has `refreshed_date_et` on or after the Monday immediately following the completed week and the cache contains at least one paper dated within the target week. A genuinely empty publication week cannot be distinguished from stale upstream data by this check; conservatively report incomplete coverage. Filter `issue_date` to the completed Monday-Sunday week and screen the complete resulting batch for relevance.
 
 Do not attempt direct NBER metadata, Working Papers listing, New This Week, or individual-paper-page fetches as recovery paths; those routes are not reliable in this execution environment.
 
@@ -37,7 +37,7 @@ ARXIV
 Use `arxiv_recent.jsonl` as the arXiv completeness backbone for:
 `econ.EM`, `econ.GN`, `econ.TH`, `stat.ME`, `stat.AP`, `q-fin.EC`, `cs.GT`.
 
-Use it only if `arxiv_recent_state.json` has `refreshed_date_et` on or after the Monday immediately following the completed week. Filter `v1_date_et` to the completed Monday-Sunday week. Do not rerun broad arXiv searches during an ordinary weekly feed.
+Use it only if `arxiv_recent_state.json` has an offset-aware `refreshed_at_et` timestamp at or after 23:30 America/New_York on the Monday immediately following the completed week. Missing or invalid timestamps are stale. This cutoff allows for the usual Monday-night metadata release but is not a guarantee against unusually delayed moderation or publication. Filter `v1_date_et` to the completed Monday-Sunday week. Do not rerun broad arXiv searches during an ordinary weekly feed.
 
 If the arXiv cache is missing or stale, report:
 `ERRORS — arXiv coverage incomplete; canonical GitHub cache missing or stale`
