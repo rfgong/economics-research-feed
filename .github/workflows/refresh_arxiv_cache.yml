@@ -1,14 +1,16 @@
 name: Refresh arXiv cache
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/refresh_arxiv_cache.yml']
   schedule:
-    # After Monday evening publication, with Tuesday recovery before 14:00 ET feed.
-    - cron: "37 23 * * 1"
-      timezone: "America/New_York"
-    - cron: "43 6 * * 2"
-      timezone: "America/New_York"
-    - cron: "1 11 * * 2"
-      timezone: "America/New_York"
+    # Tuesday UTC. Even the first slot is after 23:30 Monday in New York.
+    - cron: "37 5,9,13,16 * * 2"
+  workflow_run:
+    workflows: ["Refresh NBER cache"]
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +18,7 @@ permissions:
 
 concurrency:
   group: refresh-arxiv-cache
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   refresh:
@@ -42,8 +44,6 @@ jobs:
 
           state = Path("arxiv_recent_state.json")
           now = datetime.now(ZoneInfo("America/New_York"))
-          monday = now.date() - timedelta(days=now.weekday())
-          week_start = monday - timedelta(days=7)
           cutoff = now.replace(hour=23, minute=30, second=0, microsecond=0) - timedelta(days=now.weekday())
 
           fresh = False
@@ -55,6 +55,12 @@ jobs:
                   )
               except (OSError, ValueError, TypeError, KeyError):
                   pass
+
+          if now < cutoff:
+              print("Before Monday 23:30 ET. Waiting for the next refresh slot.")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                  f.write("skip=true\n")
+              raise SystemExit(0)
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
               f.write(f"skip={'true' if fresh else 'false'}\n")
@@ -265,6 +271,11 @@ jobs:
                   "No matching arXiv records found in the recent OAI-PMH window."
               )
 
+          week_start = monday_cutoff.date() - timedelta(days=7)
+          if not any(week_start.isoformat() <= r["v1_date_et"] < monday_cutoff.date().isoformat()
+                     for r in recent):
+              raise RuntimeError("No arXiv v1 records in the completed week. Preserving cache.")
+
           recent.sort(
               key=lambda row: (row["v1_submitted_at"], row["arxiv_id"]),
               reverse=True,
@@ -321,5 +332,9 @@ jobs:
           fi
 
           git commit -m "chore: refresh arXiv cache"
-          git pull --rebase origin main
-          git push origin HEAD:main
+          # The two independent refreshes can finish at the same time.
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1

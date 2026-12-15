@@ -1,16 +1,13 @@
 name: Refresh NBER cache
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/refresh_nber_cache.yml']
   schedule:
-    # Monday primary and recovery through Tuesday morning, before 14:00 ET feed.
-    - cron: "17 6 * * 1"
-      timezone: "America/New_York"
-    - cron: "17 23 * * 1"
-      timezone: "America/New_York"
-    - cron: "23 6 * * 2"
-      timezone: "America/New_York"
-    - cron: "41 10 * * 2"
-      timezone: "America/New_York"
+    # Monday morning and Tuesday recovery slots in UTC.
+    - cron: "17 11 * * 1"
+    - cron: "23 5,9,13,16 * * 2"
   workflow_dispatch:
 
 permissions:
@@ -18,7 +15,7 @@ permissions:
 
 concurrency:
   group: refresh-nber-cache
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   refresh:
@@ -54,7 +51,10 @@ jobs:
                   cached = json.loads(state.read_text(encoding="utf-8"))
                   fresh = (
                       cached.get("refreshed_date_et", "") >= monday.isoformat()
-                      and cached.get("latest_issue_date", "") >= week_start.isoformat()
+                      and any(
+                          week_start.isoformat() <= json.loads(line)["issue_date"] < monday.isoformat()
+                          for line in Path("nber_recent.jsonl").read_text(encoding="utf-8").splitlines()
+                      )
                   )
               except (OSError, ValueError, TypeError, KeyError):
                   pass
@@ -69,26 +69,30 @@ jobs:
           PY
 
       - name: Download official NBER metadata
+        id: download
+        continue-on-error: true
         if: steps.freshness.outputs.skip != 'true'
         run: |
           set -euo pipefail
 
           curl --fail --location --silent --show-error \
-            --retry 3 --retry-max-time 300 --retry-all-errors \
-            --connect-timeout 60 --max-time 180 \
+            --retry 1 --retry-max-time 240 --retry-all-errors \
+            --connect-timeout 20 --max-time 180 \
             --user-agent "rfgong/economics-research-feed" \
             https://data.nber.org/nber_paper_chapter_metadata/tsv/ref.tsv \
             --output /tmp/ref.tsv
 
           curl --fail --location --silent --show-error \
-            --retry 3 --retry-max-time 300 --retry-all-errors \
-            --connect-timeout 60 --max-time 180 \
+            --retry 1 --retry-max-time 240 --retry-all-errors \
+            --connect-timeout 20 --max-time 180 \
             --user-agent "rfgong/economics-research-feed" \
             https://data.nber.org/nber_paper_chapter_metadata/tsv/abs.tsv \
             --output /tmp/abs.tsv
 
       - name: Validate and build compact cache
-        if: steps.freshness.outputs.skip != 'true'
+        id: build
+        if: steps.download.outcome == 'success'
+        continue-on-error: true
         run: |
           python3 - <<'PY'
           import csv
@@ -223,21 +227,108 @@ jobs:
           )
           PY
 
+      - name: Save a separate provisional weekly listing when the dated files fail
+        if: steps.download.outcome == 'failure' || steps.build.outcome == 'failure'
+        id: preview
+        run: |
+          python3 - <<'PY'
+          import html
+          import json
+          import re
+          import urllib.request
+          from datetime import datetime, timedelta
+          from pathlib import Path
+          from zoneinfo import ZoneInfo
+
+          url = ("https://www.nber.org/api/v1/working_page_listing/contentType/"
+                 "working_paper/_/_/search?page=1&perPage=100")
+          out = Path("nber_preview.json")
+          now = datetime.now(ZoneInfo("America/New_York"))
+          monday = (now.date() - timedelta(days=now.weekday())).isoformat()
+          print("::warning::Dated NBER cache unavailable. Checking provisional announcements.")
+          try:
+              old = json.loads(out.read_text(encoding="utf-8"))
+              previous = {row["paper"] for row in old["rows"]}
+          except (OSError, ValueError, TypeError, KeyError):
+              old, previous = {}, set()
+
+          def plain(text):
+              return " ".join(html.unescape(re.sub(r"<[^>]*>", "", text)).split())
+
+          request = urllib.request.Request(url, headers={"User-Agent": "rfgong/economics-research-feed"})
+          with urllib.request.urlopen(request, timeout=45) as response:
+              results = json.load(response)["results"]
+          if not results or not all(type(item.get("newthisweek")) is bool for item in results):
+              raise RuntimeError("Unrecognized NBER listing.")
+          if results[-1]["newthisweek"]:
+              raise RuntimeError("Weekly listing may be truncated.")
+
+          rows = []
+          for item in results:
+              if not item["newthisweek"]:
+                  continue
+              match = re.fullmatch(r"/papers/(w[0-9]+)", item["url"])
+              authors = item["authors"]
+              if not match or not isinstance(authors, list) or not authors or not plain(item["title"]):
+                  raise RuntimeError("Malformed NBER preview record.")
+              rows.append(dict(paper=match[1], title=plain(item["title"]),
+                               author=", ".join(plain(a) for a in authors),
+                               url="https://www.nber.org" + item["url"],
+                               excerpt=plain(item.get("abstract") or "")))
+
+          ids = {row["paper"] for row in rows}
+          if not rows or len(ids) != len(rows):
+              raise RuntimeError("Empty or duplicate NBER preview.")
+          # Do not re-label a stale weekly flag after a successful dated run.
+          dated = Path("nber_recent.jsonl")
+          if dated.is_file():
+              known = {json.loads(line)["paper"] for line in dated.read_text(encoding="utf-8").splitlines()}
+              if ids <= known:
+                  raise RuntimeError("No new announcements beyond the dated cache.")
+          if old.get("announcement_week_start_et") != monday:
+              if ids & previous:
+                  raise RuntimeError("Prior announcements still present. Wait for a new batch.")
+          elif previous == ids:
+              print("This week's preview already exists.")
+              raise SystemExit(0)
+          snapshot = dict(source=url, announcement_week_start_et=monday,
+                          observed_at_et=now.isoformat(timespec="seconds"), rows=rows)
+          out.write_text(json.dumps(snapshot, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print(f"Saved {len(rows)} provisional NBER leads. Issue dates unverified.")
+          PY
+
       - name: Commit cache if changed
-        if: steps.freshness.outputs.skip != 'true'
+        if: steps.build.outcome == 'success' || steps.preview.outcome == 'success'
+        env:
+          DATED: ${{ steps.build.outcome }}
         run: |
           set -euo pipefail
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add nber_recent.jsonl nber_recent_state.json
+          if [[ "$DATED" == success ]]; then
+            git add nber_recent.jsonl nber_recent_state.json
+            message="chore: refresh NBER cache"
+          else
+            for file in nber_recent.jsonl nber_recent_state.json; do
+              if git ls-files --error-unmatch "$file" >/dev/null 2>&1; then
+                git restore --worktree -- "$file"
+              fi
+            done
+            git add nber_preview.json
+            message="chore: refresh provisional NBER listing"
+          fi
 
           if git diff --cached --quiet; then
             echo "NBER cache is already current."
             exit 0
           fi
 
-          git commit -m "chore: refresh NBER cache"
-          git pull --rebase origin main
-          git push origin HEAD:main
+          git commit -m "$message"
+          # The two independent refreshes can finish at the same time.
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1

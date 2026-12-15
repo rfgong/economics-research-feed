@@ -15,6 +15,7 @@ CANONICAL DATA
 Load from the repository:
 - `nber_recent.jsonl`
 - `nber_recent_state.json`
+- `nber_preview.json` (optional, only used when dated NBER coverage is incomplete)
 - `arxiv_recent.jsonl`
 - `arxiv_recent_state.json`
 - `top20_economics_researchers.md`
@@ -30,6 +31,8 @@ Do not attempt direct NBER metadata, Working Papers listing, New This Week, or i
 If the NBER cache is missing or stale, report:
 `ERRORS — NBER coverage incomplete; canonical GitHub cache missing or stale`
 and continue the other source layers.
+
+Only when that error applies, check the optional GitHub `nber_preview.json`. Accept it only when `announcement_week_start_et` equals the Monday immediately after the target week, `observed_at_et` is offset-aware and in that announcement week, and the file has nonempty rows. Never treat the announcement as an issue date. If eligible, surface up to three relevant leads separately under “Provisional NBER leads” within the 15-paper total. Deduplicate across sections and apply the same earlier-publication exclusion. For these leads give title, authors, link and a short reason to read, with “NBER weekly announcement observed [date], issue date unverified”. Excerpts may be truncated. Do not infer results, include leads in the dated ranking, or suppress the NBER error. Omit this section silently if unavailable or unhelpful.
 
 For an NBER paper that would otherwise be selected, exclude it if a quick title/author check clearly establishes that the same manuscript was publicly available before the completed week. Do not perform this check for every NBER candidate.
 
