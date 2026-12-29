@@ -1,9 +1,9 @@
 {
-  "highest_paper": "w36166",
-  "latest_issue_date": "2026-12-18",
-  "recent_rows": 56,
-  "recent_rows_with_abstract": 56,
-  "refreshed_date_et": "2026-12-21",
+  "highest_paper": "w36209",
+  "latest_issue_date": "2026-12-24",
+  "recent_rows": 63,
+  "recent_rows_with_abstract": 63,
+  "refreshed_date_et": "2026-12-29",
   "source_abs": "https://data.nber.org/nber_paper_chapter_metadata/tsv/abs.tsv",
   "source_ref": "https://data.nber.org/nber_paper_chapter_metadata/tsv/ref.tsv",
   "window_days": 14
